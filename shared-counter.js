@@ -1,5 +1,20 @@
 (() => {
   const status=$('counter-status'), nextButton=$('next'), download=$('download');
+  // Keep a real download link after issuance: browsers may block an automatic
+  // download after the asynchronous counter request loses user activation.
+  const savedLink=document.createElement('a');
+  savedLink.textContent='Сохранить готовый JPG';
+  savedLink.hidden=true;
+  savedLink.style.cssText='display:block;margin-top:12px';
+  savedLink.style.display='none';
+  download.parentNode.insertBefore(savedLink, download.nextSibling);
+  let savedUrl=null;
+  function prepareJpg(){
+    const data=cv.toDataURL('image/jpeg',0.95);
+    if(!data.startsWith('data:image/jpeg;base64,')) throw new Error('Не удалось подготовить JPG. Повторите скачивание.');
+    const bytes=Uint8Array.from(atob(data.split(',')[1]), char=>char.charCodeAt(0));
+    return new Blob([bytes],{type:'image/jpeg'});
+  }
   const endpoint=window.APRELL_COUNTER_URL;
   let busy=false, manual=false, reservation=null, pending=null, revision=0;
   let blockedNumber='';
@@ -48,7 +63,7 @@
       if(!pending){
         if(action==='issue')draw();
         pending={body:{action,requestId:crypto.randomUUID(),...(action==='issue'?{number,manual,reservationId:reservation?.number===number?reservation.id:null}:{})},
-          jpg:action==='issue'?cv.toDataURL('image/jpeg',0.95):null};
+          jpg:action==='issue'?prepareJpg():null};
       }
       if(pending.body.action!==action)return;
       busy=true;revision++;controls();
@@ -60,10 +75,17 @@
         elNum.value=data.number; manual=false;reservation={number:data.number,id:data.reservationId};pending=null;draw();
         message('Выбран свободный номер '+data.number+'. Он будет выпущен при скачивании JPG.');
       }else{
-        const link=document.createElement('a');link.download='APRELL_сертификат_'+data.number+'.jpg';link.href=pending.jpg;
-        document.body.appendChild(link);link.click();link.remove();
+        const url=URL.createObjectURL(pending.jpg);
+        if(savedUrl) URL.revokeObjectURL(savedUrl);
+        savedUrl=url;
+        savedLink.download='APRELL_сертификат_'+data.number+'.jpg';
+        savedLink.href=url;
+        savedLink.textContent='Сохранить JPG сертификата '+data.number;
+        savedLink.hidden=false;
+        savedLink.style.display='block';
         pending=null;reservation=null;manual=false;elNum.value='';draw();
-        message('Сертификат '+data.number+' выпущен. Для новой карты нажмите «Следующий номер».');
+        message('Сертификат '+data.number+' готов. Если загрузка не началась, нажмите «Сохранить JPG сертификата '+data.number+'». Поздравление заполнять необязательно.');
+        savedLink.click();
       }
     }catch(error){
       // Keep the same request and image if the response was lost, so retry is safe.
@@ -87,3 +109,4 @@
   setInterval(refresh,15000);
   message('Проверяем свободный номер…');controls();refresh();
 })();
+
