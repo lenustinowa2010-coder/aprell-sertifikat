@@ -7,7 +7,14 @@
   savedLink.hidden=true;
   savedLink.style.cssText='display:block;margin-top:12px';
   savedLink.style.display='none';
-  download.parentNode.insertBefore(savedLink, download.nextSibling);
+  download.parentNode.parentNode.insertBefore(savedLink, download.parentNode.nextSibling);
+  const copyButton=document.createElement('button');
+  copyButton.type='button';
+  copyButton.className='btn-primary';
+  copyButton.textContent='Скачать текущий макет JPG';
+  copyButton.hidden=true;
+  savedLink.parentNode.insertBefore(copyButton,savedLink);
+  let copyNumber='';
   let savedUrl=null;
   function prepareJpg(){
     const data=cv.toDataURL('image/jpeg',0.95);
@@ -20,6 +27,8 @@
   let blockedNumber='';
   const message=text=>{status.textContent=text;};
   function controls(){
+    copyButton.hidden=!copyNumber||copyNumber!==elNum.value.trim();
+    copyButton.disabled=busy||!imgReady||!!pending;
     $('design-picker').disabled=busy||!!pending;
     elNum.disabled=busy||!!pending;
     nextButton.disabled=busy||(!!pending&&pending.body.action!=='next');
@@ -91,7 +100,11 @@
       // Keep the same request and image if the response was lost, so retry is safe.
       if(error.status===409&&action==='issue')blockedNumber=number;
       if(error.status&&error.status<500)pending=null;
-      failure(error);
+      if(error.status===409&&action==='issue'&&(/^Сертификат \d+ уже выпущен\./.test(error.message)||/^Номер \d+ уже есть в таблице\./.test(error.message))){
+        copyNumber=number;
+        savedLink.hidden=true;savedLink.style.display='none';
+        message('Номер '+number+' уже выпущен. Нажмите «Скачать текущий макет JPG», чтобы сохранить изображение с указанными датой и суммой без повторного выпуска.');
+      }else{failure(error);}
     }finally{busy=false;revision++;controls();}
   }
   elNum.addEventListener('input',()=>{
@@ -99,6 +112,21 @@
     message(/^\d{4,9}$/.test(elNum.value.trim())
       ? 'Ручной номер не меняет общий счётчик. Перед скачиванием проверим, свободен ли он.'
       : 'Укажите от 4 до 9 цифр номера.');
+  });
+  copyButton.addEventListener('click',()=>{
+    if(busy||pending||!imgReady||copyNumber!==elNum.value.trim())return;
+    try{
+      draw();
+      const url=URL.createObjectURL(prepareJpg());
+      if(savedUrl)URL.revokeObjectURL(savedUrl);
+      savedUrl=url;
+      savedLink.href=url;
+      savedLink.download='APRELL_сертификат_'+copyNumber+'.jpg';
+      savedLink.textContent='Сохранить JPG сертификата '+copyNumber;
+      savedLink.hidden=false;savedLink.style.display='block';
+      message('Макет '+copyNumber+' готов. Повторный выпуск не выполнялся; счётчик не изменён.');
+      savedLink.click();
+    }catch(error){failure(error);}
   });
   nextButton.addEventListener('click',()=>run('next'));
   download.addEventListener('click',()=>run('issue'));
